@@ -9,6 +9,7 @@ This guide covers deploying ACAL in production environments using various method
 - [Security Considerations](#security-considerations)
 - [Monitoring and Maintenance](#monitoring-and-maintenance)
 - [Troubleshooting Deployment](#troubleshooting-deployment)
+- [Publishing a Release](#publishing-a-release)
 
 ## Docker Deployment
 
@@ -682,6 +683,28 @@ netstat -tlnp | grep 5000
 # Test reverse proxy
 curl -I http://your-domain.com
 ```
+
+## Publishing a Release
+
+For maintainers. The Docker image is built and pushed by the `Publish Docker Image` workflow
+(`.github/workflows/docker-publish.yml`) when a GitHub release is **published**. There is no version number to edit
+in the repository: the version comes from the release's tag.
+
+1. Create a GitHub release with a new tag, e.g. `v1.4.5` (or `1.4.5`).
+2. The workflow strips one leading `v` and uses the rest as the build version (`-p:Version=1.4.5`), so the
+   assemblies of the image carry it. It also pushes the image as `arizonagreentea0905/acal:<tag>` (tag exactly as
+   written, e.g. `v1.4.5`) and as `latest`.
+
+Accepted tags: `MAJOR.MINOR[.PATCH[.REVISION]]` with an optional `-prerelease` / `+build` suffix, e.g. `v1.4`,
+`v1.4.5`, `1.5.0-rc.1`. Any other tag (e.g. `latest` or `release-1`) makes the workflow fail in its first step with an
+"Invalid release tag" error, before anything is pushed. Fix it by deleting the release and tag and creating them again
+with a valid tag.
+
+Note that prereleases are published as `latest` too. Building the image by hand uses version `1.0.0` unless you pass
+`--build-arg VERSION=<version>`.
+
+The tag logic lives in `.github/scripts/release-version.sh`; test it with
+`bash .github/scripts/test-release-version.sh`.
 
 ## Production Checklist
 
