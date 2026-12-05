@@ -134,11 +134,13 @@ public partial class CalendarViewModel(CalendarService calendarService, Calendar
                 continue;
             }
 
-            var startDate = new CalDateTime(DateTime.Now.Date.ToUniversalTime(), false);
+            // All comparisons use local time. The search starts one day early so UTC/TZID events near midnight are not
+            // missed in any time zone; AddEvent drops what already ended before today.
+            var startDate = new CalDateTime(DateOnly.FromDateTime(DateTime.Now.Date.AddDays(-1)));
             var daysAhead = Math.Max(1, sourceCalendars.DaysAhead);
-            var endDate = DateTime.Now.Date.AddDays(daysAhead).ToUniversalTime();
+            var endDate = DateTime.Now.Date.AddDays(daysAhead);
             var occurrences = item.GetOccurrences(startDate)
-                .TakeWhile(o => o.Period.StartTime?.Value <= endDate)
+                .TakeWhile(o => o.Period.StartTime?.ToLocalDateTime() <= endDate)
                 .Where(o => o.Period.StartTime?.Value is not null)
                 .ToList();
 
@@ -147,21 +149,26 @@ public partial class CalendarViewModel(CalendarService calendarService, Calendar
             {
                 foreach (var occurrence in occurrences)
                 {
-                    AddEvent(item.Summary ?? string.Empty, occurrence.Period.StartTime.Value, occurrence.Period.EffectiveEndTime?.Value, item.IsAllDay, item.Location, currentCalendar);
+                    AddEvent(item.Summary ?? string.Empty, occurrence.Period.StartTime, occurrence.Period.EffectiveEndTime, item.IsAllDay, item.Location, currentCalendar);
                 }
             }
-            else if ((item.End?.Value.Date ?? item.Start.Value.Date) >= DateTime.Now.Date)
+            else
             {
-                AddEvent(item.Summary ?? string.Empty, item.Start.Value, item.End?.Value, item.IsAllDay, item.Location, currentCalendar);
+                AddEvent(item.Summary ?? string.Empty, item.Start, item.End, item.IsAllDay, item.Location, currentCalendar);
             }
         }
 
         return true;
     }
 
-    private void AddEvent(string eventName, DateTime start, DateTime? end, bool isAllDay, string? eventLocation, Calendar currentCalendar)
+    private void AddEvent(string eventName, CalDateTime icalStart, CalDateTime? icalEnd, bool isAllDay, string? eventLocation, Calendar currentCalendar)
     {
+        // The only place where ICS times become display times: UTC/TZID -> local, all-day dates and floating times untouched.
+        var start = isAllDay ? icalStart.Value : icalStart.ToLocalDateTime();
+        var end = icalEnd is null ? (DateTime?)null : isAllDay ? icalEnd.Value : icalEnd.ToLocalDateTime();
         var fixedEnd = end ?? (isAllDay ? start.Date.AddDays(1) : start.AddHours(1));
+        if (start < DateTime.Now.Date && fixedEnd <= DateTime.Now.Date) return; // already over (end is exclusive)
+
         CalendarEvent item = isAllDay
             ? new AllDayCalendarEvent(currentCalendar, eventName, 
                 DateOnly.FromDateTime(start.Date),
